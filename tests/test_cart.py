@@ -78,6 +78,12 @@ def test_cart_lifecycle(
     movie = _create_movie(db_session, "Cart Movie")
     headers = _headers(token)
 
+    remove_without_cart = client.delete(
+        f"/cart/items/{movie.id}",
+        headers=headers,
+    )
+    assert remove_without_cart.status_code == 404
+
     empty = client.get("/cart", headers=headers)
     assert empty.status_code == 200
     assert empty.json()["items"] == []

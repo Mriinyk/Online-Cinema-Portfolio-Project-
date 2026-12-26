@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from online_cinema.auth.schemas import validate_password
+from online_cinema.auth.service import _is_expired
 from online_cinema.auth.tokens import (
     InvalidTokenError,
     create_access_token,
@@ -74,6 +75,7 @@ def test_registration_activation_login_refresh_and_logout(
     assert response.status_code == 200
 
     tokens = _login(client, "user@example.com", "StrongPass1!")
+
     stored_refresh = db_session.scalar(
         select(RefreshToken).where(RefreshToken.token == tokens["refresh_token"])
     )
@@ -231,6 +233,16 @@ def test_invalid_authentication_requests(
     )
     assert missing_auth.status_code == 401
 
+    malformed_access = client.post(
+        "/auth/change-password",
+        headers={"Authorization": "Bearer invalid"},
+        json={
+            "old_password": "StrongPass1!",
+            "new_password": "ChangedPass2!",
+        },
+    )
+    assert malformed_access.status_code == 401
+
     nonexistent_access = create_access_token(
         "999",
         "test-secret",
@@ -265,6 +277,108 @@ def test_invalid_authentication_requests(
     assert resend_unknown.status_code == 200
 
     assert db_session.scalar(select(User)) is None
+
+
+def test_authentication_edge_cases(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    _register(client)
+    user = db_session.scalar(select(User).where(User.email == "user@example.com"))
+    assert user is not None
+    activation = db_session.scalar(
+        select(ActivationToken).where(ActivationToken.user_id == user.id)
+    )
+    assert activation is not None
+    activation.expires_at = datetime.now(UTC) - timedelta(hours=1)
+    db_session.commit()
+
+    expired = client.post(
+        "/auth/activate",
+        json={"token": activation.token},
+    )
+    assert expired.status_code == 400
+
+    inactive_login = client.post(
+        "/auth/login",
+        json={"email": "user@example.com", "password": "StrongPass1!"},
+    )
+    assert inactive_login.status_code == 403
+
+    activation.expires_at = datetime.now(UTC) + timedelta(hours=1)
+    db_session.commit()
+    activate = client.post(
+        "/auth/activate",
+        json={"token": activation.token},
+    )
+    assert activate.status_code == 200
+
+    active_resend = client.post(
+        "/auth/resend-activation",
+        json={"email": "user@example.com"},
+    )
+    assert active_resend.status_code == 200
+
+    tokens = _login(client, "user@example.com", "StrongPass1!")
+    db_session.expire_all()
+    user = db_session.scalar(select(User).where(User.email == "user@example.com"))
+    assert user is not None
+    user.is_active = False
+    db_session.commit()
+    inactive_refresh = client.post(
+        "/auth/refresh",
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert inactive_refresh.status_code == 401
+    user.is_active = True
+    db_session.commit()
+
+    wrong_old = client.post(
+        "/auth/change-password",
+        headers={"Authorization": f"Bearer {tokens['access_token']}"},
+        json={
+            "old_password": "WrongPass1!",
+            "new_password": "ChangedPass2!",
+        },
+    )
+    assert wrong_old.status_code == 400
+
+    valid_missing_refresh = create_refresh_token(
+        "999",
+        "test-secret",
+        7,
+    )
+    missing_refresh = client.post(
+        "/auth/refresh",
+        json={"refresh_token": valid_missing_refresh},
+    )
+    assert missing_refresh.status_code == 401
+
+    valid_missing_logout = create_refresh_token(
+        "999",
+        "test-secret",
+        7,
+    )
+    missing_logout = client.post(
+        "/auth/logout",
+        json={"refresh_token": valid_missing_logout},
+    )
+    assert missing_logout.status_code == 401
+
+    reset_request = client.post(
+        "/auth/password-reset/request",
+        json={"email": "user@example.com"},
+    )
+    assert reset_request.status_code == 200
+    reset_request_again = client.post(
+        "/auth/password-reset/request",
+        json={"email": "user@example.com"},
+    )
+    assert reset_request_again.status_code == 200
+
+    assert not _is_expired(datetime.now(UTC) + timedelta(hours=1))
+    assert _is_expired(datetime.now(UTC) - timedelta(hours=1))
+    assert _is_expired(datetime.now(UTC).replace(tzinfo=None))
 
 
 def test_admin_can_activate_and_change_user_group(

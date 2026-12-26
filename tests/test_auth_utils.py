@@ -4,10 +4,11 @@ from unittest.mock import MagicMock, Mock
 import pytest
 from fastapi import Request
 
-from online_cinema.auth.email import SMTPEmailService
+from online_cinema.auth.email import EmailService, SMTPEmailService
 from online_cinema.auth.passwords import hash_password, verify_password
 from online_cinema.auth.router import auth_error_handler
-from online_cinema.auth.service import AuthError
+from online_cinema.auth.schemas import RegisterRequest
+from online_cinema.auth.service import AuthError, AuthService
 from online_cinema.core.config import Settings
 
 
@@ -75,3 +76,24 @@ def test_auth_error_handler() -> None:
     assert auth_response.status_code == 409
     assert json.loads(auth_response.body)["detail"] == "Conflict"
     assert generic_response.status_code == 500
+
+
+def test_register_without_default_user_group() -> None:
+    session = Mock()
+    session.scalar.side_effect = [None, None]
+    service = AuthService(
+        session,
+        Mock(spec=EmailService),
+        Settings(secret_key="test-secret"),
+    )
+    service._ensure_default_groups = Mock()
+
+    with pytest.raises(AuthError) as error:
+        service.register(
+            RegisterRequest(
+                email="missing-group@example.com",
+                password="StrongPass1!",
+            )
+        )
+
+    assert error.value.status_code == 500
