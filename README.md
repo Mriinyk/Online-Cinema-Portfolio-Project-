@@ -140,7 +140,7 @@ poetry run celery -A online_cinema.tasks.celery.celery_app beat --loglevel=INFO
 The beat schedule removes expired activation, password reset, and refresh
 tokens every hour.
 
-## Dependency export
+## Dependency export 
 
 `requirements.txt` is generated from the Poetry lock file:
 
