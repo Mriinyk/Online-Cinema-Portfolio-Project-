@@ -25,6 +25,7 @@ from online_cinema.models.movie import (
     ReactionType,
     Star,
 )
+from online_cinema.models.order import Order, OrderItem, OrderStatus
 
 __all__ = [
     "ActivationToken",
@@ -43,6 +44,9 @@ __all__ = [
     "MovieRating",
     "MovieReaction",
     "Notification",
+    "Order",
+    "OrderItem",
+    "OrderStatus",
     "PurchasedMovie",
     "ReactionType",
     "RefreshToken",
