@@ -35,6 +35,25 @@ def test_api_documentation_accepts_credentials(client: TestClient) -> None:
     assert response.status_code == 200
 
 
+def test_every_openapi_operation_has_description(
+    client: TestClient,
+) -> None:
+    response = client.get(
+        "/openapi.json",
+        auth=("admin", "change-me"),
+    )
+    schema = response.json()
+
+    operations = [
+        operation
+        for path in schema["paths"].values()
+        for method, operation in path.items()
+        if method in {"get", "post", "patch", "delete"}
+    ]
+    assert operations
+    assert all(operation.get("description") for operation in operations)
+
+
 def test_run(monkeypatch: pytest.MonkeyPatch) -> None:
     uvicorn_run = Mock()
     monkeypatch.setattr("online_cinema.main.uvicorn.run", uvicorn_run)
