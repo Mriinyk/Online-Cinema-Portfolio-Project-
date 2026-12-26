@@ -1,0 +1,65 @@
+[tool.poetry]
+name = "online-cinema"
+version = "0.1.0"
+description = "A FastAPI online cinema platform"
+authors = ["Mriinyk"]
+readme = "README.md"
+packages = [{ include = "online_cinema", from = "src" }]
+
+[tool.poetry.dependencies]
+python = ">=3.12,<3.13"
+fastapi = ">=0.115,<1.0"
+uvicorn = { extras = ["standard"], version = ">=0.34,<1.0" }
+sqlalchemy = ">=2.0,<3.0"
+alembic = ">=1.15,<2.0"
+pydantic-settings = ">=2.7,<3.0"
+python-jose = { extras = ["cryptography"], version = ">=3.4,<4.0" }
+passlib = { extras = ["bcrypt"], version = ">=1.7,<2.0" }
+python-multipart = ">=0.0.20,<1.0"
+celery = { extras = ["redis"], version = ">=5.5,<6.0" }
+redis = ">=5.2,<7.0"
+email-validator = ">=2.2,<3.0"
+httpx = ">=0.28,<1.0"
+stripe = ">=11.0,<13.0"
+psycopg = { extras = ["binary"], version = ">=3.2,<4.0" }
+
+[tool.poetry.group.dev.dependencies]
+pytest = ">=8.3,<9.0"
+pytest-cov = ">=6.0,<7.0"
+pytest-asyncio = ">=0.25,<1.0"
+ruff = ">=0.11,<1.0"
+mypy = ">=1.15,<2.0"
+
+[tool.poetry.scripts]
+online-cinema = "online_cinema.main:run"
+
+[tool.pytest.ini_options]
+addopts = "--strict-markers --cov=online_cinema --cov-report=term-missing"
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.coverage.run]
+branch = true
+source = ["src/online_cinema"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+strict = true
+packages = ["online_cinema"]
+
+[build-system]
+requires = ["poetry-core>=2.0"]
+build-backend = "poetry.core.masonry.api"
