@@ -320,23 +320,72 @@ class MovieService:
         self.session.delete(favorite)
         self.session.commit()
 
-    def list_favorites(self, user_id: int) -> list[MovieResponse]:
+    def list_favorites(
+        self,
+        user_id: int,
+        page: int,
+        per_page: int,
+        search: str | None,
+        year: int | None,
+        imdb_min: float | None,
+        imdb_max: float | None,
+        genre_id: int | None,
+        star_id: int | None,
+        director_id: int | None,
+        certification_id: int | None,
+        sort_by: SortBy,
+        sort_order: SortOrder,
+    ) -> MovieListResponse:
+        criteria = self._catalog_criteria(
+            search,
+            year,
+            imdb_min,
+            imdb_max,
+            genre_id,
+            star_id,
+            director_id,
+            certification_id,
+        )
+        count_statement = (
+            select(func.count(Movie.id))
+            .join(MovieFavorite, MovieFavorite.movie_id == Movie.id)
+            .where(
+                MovieFavorite.user_id == user_id,
+                *criteria,
+            )
+        )
+        total = self.session.scalar(count_statement) or 0
         statement = (
             select(Movie)
             .join(MovieFavorite, MovieFavorite.movie_id == Movie.id)
-            .where(MovieFavorite.user_id == user_id)
+            .where(
+                MovieFavorite.user_id == user_id,
+                *criteria,
+            )
             .options(
                 selectinload(Movie.certification),
                 selectinload(Movie.genres),
                 selectinload(Movie.stars),
                 selectinload(Movie.directors),
             )
-            .order_by(MovieFavorite.created_at.desc())
         )
-        return [
-            self._to_movie_response(movie)
-            for movie in self.session.scalars(statement).all()
-        ]
+        sort_column = {
+            "price": Movie.price,
+            "year": Movie.year,
+            "imdb": Movie.imdb,
+            "popularity": Movie.votes,
+        }[sort_by]
+        statement = statement.order_by(
+            sort_column.desc() if sort_order == "desc" else sort_column.asc()
+        )
+        statement = statement.offset((page - 1) * per_page).limit(per_page)
+        movies = list(self.session.scalars(statement).all())
+        return MovieListResponse(
+            items=[self._to_movie_response(movie) for movie in movies],
+            total=total,
+            page=page,
+            per_page=per_page,
+        )
 
     def rate_movie(
         self,

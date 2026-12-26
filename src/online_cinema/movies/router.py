@@ -121,7 +121,7 @@ def get_movie(
 
 @catalog_router.get(
     "/movies/favorites",
-    response_model=list[MovieResponse],
+    response_model=MovieListResponse,
     summary="List favorite movies",
 )
 def list_favorites(
@@ -130,10 +130,36 @@ def list_favorites(
         MovieService,
         Depends(get_movie_service),
     ],
-) -> list[MovieResponse]:
-    """List the authenticated user's favorite movies."""
+    page: Annotated[int, Query(ge=1)] = 1,
+    per_page: Annotated[int, Query(ge=1, le=100)] = 20,
+    search: Annotated[str | None, Query(max_length=255)] = None,
+    year: Annotated[int | None, Query(ge=1888, le=2100)] = None,
+    imdb_min: Annotated[float | None, Query(ge=0, le=10)] = None,
+    imdb_max: Annotated[float | None, Query(ge=0, le=10)] = None,
+    genre_id: Annotated[int | None, Query(gt=0)] = None,
+    star_id: Annotated[int | None, Query(gt=0)] = None,
+    director_id: Annotated[int | None, Query(gt=0)] = None,
+    certification_id: Annotated[int | None, Query(gt=0)] = None,
+    sort_by: SortBy = "year",
+    sort_order: SortOrder = "desc",
+) -> MovieListResponse:
+    """List favorites with catalog search, filters, sorting, and pagination."""
 
-    return movie_service.list_favorites(current_user.id)
+    return movie_service.list_favorites(
+        user_id=current_user.id,
+        page=page,
+        per_page=per_page,
+        search=search,
+        year=year,
+        imdb_min=imdb_min,
+        imdb_max=imdb_max,
+        genre_id=genre_id,
+        star_id=star_id,
+        director_id=director_id,
+        certification_id=certification_id,
+        sort_by=sort_by,
+        sort_order=sort_order,
+    )
 
 
 @catalog_router.get(

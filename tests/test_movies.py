@@ -279,9 +279,32 @@ def test_movie_user_interactions_and_notifications(
     favorites = client.get(
         "/movies/favorites",
         headers=user_headers,
+        params={
+            "search": "Test Movie",
+            "year": 2024,
+            "imdb_min": 8,
+            "imdb_max": 9,
+            "genre_id": catalog_ids[1],
+            "star_id": catalog_ids[2],
+            "director_id": catalog_ids[3],
+            "certification_id": catalog_ids[0],
+            "sort_by": "imdb",
+            "sort_order": "desc",
+            "page": 1,
+            "per_page": 1,
+        },
     )
     assert favorites.status_code == 200
-    assert favorites.json()[0]["id"] == movie_id
+    assert favorites.json()["total"] == 1
+    assert favorites.json()["items"][0]["id"] == movie_id
+
+    filtered_out = client.get(
+        "/movies/favorites",
+        headers=user_headers,
+        params={"search": "not a favorite"},
+    )
+    assert filtered_out.status_code == 200
+    assert filtered_out.json()["total"] == 0
 
     rating = client.post(
         f"/movies/{movie_id}/rating",
