@@ -22,6 +22,12 @@ from online_cinema.movies.router import (
     movie_router,
 )
 from online_cinema.movies.service import MovieError
+from online_cinema.orders.router import (
+    moderator_order_router,
+    order_error_handler,
+    order_router,
+)
+from online_cinema.orders.service import OrderError
 
 
 def create_app() -> FastAPI:
@@ -39,6 +45,7 @@ def create_app() -> FastAPI:
     app.add_exception_handler(AuthError, auth_error_handler)
     app.add_exception_handler(MovieError, movie_error_handler)
     app.add_exception_handler(CartError, cart_error_handler)
+    app.add_exception_handler(OrderError, order_error_handler)
     app.include_router(auth_router)
     app.include_router(admin_router)
     app.include_router(catalog_router)
@@ -46,6 +53,8 @@ def create_app() -> FastAPI:
     app.include_router(moderator_router)
     app.include_router(cart_router)
     app.include_router(moderator_cart_router)
+    app.include_router(order_router)
+    app.include_router(moderator_order_router)
     register_docs_routes(app)
 
     @app.get("/health", tags=["system"])

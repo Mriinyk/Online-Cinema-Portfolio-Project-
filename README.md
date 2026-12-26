@@ -90,6 +90,22 @@ Authenticated users can:
 Administrators can view a specific user's cart through
 `GET /moderator/carts/{user_id}`.
 
+## Orders API
+
+Authenticated users can create pending orders from their cart, view order
+history/details, and cancel pending orders. Order items store the price at the
+time of order creation.
+
+The order workflow:
+
+- Revalidates current movie prices.
+- Excludes movies already purchased and reports their IDs.
+- Rejects movies that already have a pending order.
+- Clears the cart after successful order creation.
+
+Administrators can filter all orders by user, status, and creation date through
+`GET /moderator/orders`.
+
 ## Celery Beat
 
 Run the worker and scheduler in separate terminals:
