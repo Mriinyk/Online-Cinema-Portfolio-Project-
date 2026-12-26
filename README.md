@@ -78,6 +78,18 @@ Swagger and ReDoc describe the request schemas and response models. Use
 Authenticated user actions require a Bearer access token. Moderator actions
 require the `MODERATOR` or `ADMIN` group.
 
+## Shopping cart API
+
+Authenticated users can:
+
+- View their cart and total amount.
+- Add available, not-yet-purchased movies.
+- Remove one item or clear the entire cart.
+- Receive validation errors for duplicate or already-purchased movies.
+
+Administrators can view a specific user's cart through
+`GET /moderator/carts/{user_id}`.
+
 ## Celery Beat
 
 Run the worker and scheduler in separate terminals:
