@@ -32,6 +32,8 @@ class CartService:
         )
         if movie is None:
             raise CartError(404, "Movie does not exist")
+        if not movie.is_available:
+            raise CartError(409, "Movie is unavailable")
         purchased = self.session.scalar(
             select(PurchasedMovie).where(
                 PurchasedMovie.user_id == user_id,

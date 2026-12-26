@@ -141,6 +141,12 @@ class Movie(Base):
     gross: Mapped[float | None] = mapped_column()
     description: Mapped[str] = mapped_column(Text, nullable=False)
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    is_available: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+    region: Mapped[str | None] = mapped_column(String(100), nullable=True)
     certification_id: Mapped[int] = mapped_column(
         ForeignKey("certifications.id"),
         nullable=False,

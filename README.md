@@ -72,6 +72,7 @@ The movie API supports:
 - Moderator/admin CRUD for movies, genres, stars, directors, and
   certifications.
 - Deletion protection for movies that have been purchased.
+- Availability and optional region metadata for purchase eligibility.
 
 Swagger and ReDoc describe the request schemas and response models. Use
 `GET /movies` for catalog queries and `GET /movies/{movie_id}` for details.
@@ -100,11 +101,15 @@ The order workflow:
 
 - Revalidates current movie prices.
 - Excludes movies already purchased and reports their IDs.
+- Excludes unavailable or region-locked movies and reports their IDs.
 - Rejects movies that already have a pending order.
 - Clears the cart after successful order creation.
 
 Administrators can filter all orders by user, status, and creation date through
 `GET /moderator/orders`.
+
+Pass `region=US` (or another region code) to `POST /orders` to exclude movies
+whose configured region does not match the requested region.
 
 ## Payments API
 
