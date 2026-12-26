@@ -9,6 +9,13 @@ from online_cinema.auth.router import (
 from online_cinema.auth.service import AuthError
 from online_cinema.core.config import get_settings
 from online_cinema.core.docs import register_docs_routes
+from online_cinema.movies.router import (
+    catalog_router,
+    moderator_router,
+    movie_error_handler,
+    movie_router,
+)
+from online_cinema.movies.service import MovieError
 
 
 def create_app() -> FastAPI:
@@ -24,8 +31,12 @@ def create_app() -> FastAPI:
         openapi_url=None,
     )
     app.add_exception_handler(AuthError, auth_error_handler)
+    app.add_exception_handler(MovieError, movie_error_handler)
     app.include_router(auth_router)
     app.include_router(admin_router)
+    app.include_router(catalog_router)
+    app.include_router(movie_router)
+    app.include_router(moderator_router)
     register_docs_routes(app)
 
     @app.get("/health", tags=["system"])

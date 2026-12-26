@@ -68,3 +68,18 @@ def require_group(
         return current_user
 
     return dependency
+
+
+def require_roles(
+    *required_roles: UserGroupEnum,
+) -> Callable[..., User]:
+    """Build a dependency that accepts any of the supplied roles."""
+
+    def dependency(
+        current_user: Annotated[User, Depends(get_current_user)],
+    ) -> User:
+        if current_user.group.name not in required_roles:
+            raise AuthError(403, "Insufficient permissions")
+        return current_user
+
+    return dependency
