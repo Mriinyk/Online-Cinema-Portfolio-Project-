@@ -6,11 +6,13 @@ from sqlalchemy.orm import Session
 
 from online_cinema.auth.tokens import create_access_token
 from online_cinema.models.auth import User, UserGroup, UserGroupEnum
+from online_cinema.models.cart import Cart, CartItem
 from online_cinema.models.movie import (
     Certification,
     Director,
     Genre,
     Movie,
+    Notification,
     PurchasedMovie,
     Star,
 )
@@ -457,6 +459,50 @@ def test_purchased_movie_cannot_be_deleted(
         headers=_headers(moderator_token),
     )
     assert response.status_code == 409
+
+
+def test_delete_movie_in_cart_notifies_moderators(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    moderator, moderator_token = _create_user(
+        db_session,
+        "cart-moderator@example.com",
+        UserGroupEnum.MODERATOR,
+    )
+    user, user_token = _create_user(
+        db_session,
+        "cart-user@example.com",
+        UserGroupEnum.USER,
+    )
+    catalog_ids = _create_catalog(client, moderator_token)
+    movie = _create_movie(
+        client,
+        moderator_token,
+        *catalog_ids,
+    )
+    movie_id = int(movie["id"])
+
+    cart = Cart(user_id=user.id)
+    db_session.add(cart)
+    db_session.flush()
+    db_session.add(CartItem(cart_id=cart.id, movie_id=movie_id))
+    db_session.commit()
+
+    response = client.delete(
+        f"/moderator/movies/{movie_id}",
+        headers=_headers(moderator_token),
+    )
+    assert response.status_code == 200
+
+    notification = db_session.scalar(
+        select(Notification).where(
+            Notification.user_id == moderator.id,
+            Notification.message.contains("deleted while present"),
+        )
+    )
+    assert notification is not None
+    assert user_token
 
 
 def test_regular_user_cannot_use_moderator_endpoint(

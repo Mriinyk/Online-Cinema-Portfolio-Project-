@@ -5,6 +5,8 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from online_cinema.models.auth import User, UserGroup, UserGroupEnum
+from online_cinema.models.cart import CartItem
 from online_cinema.models.movie import (
     Certification,
     CommentLike,
@@ -179,6 +181,27 @@ class MovieService:
         )
         if purchased is not None:
             raise MovieError(409, "A purchased movie cannot be deleted")
+        cart_item = self.session.scalar(
+            select(CartItem).where(CartItem.movie_id == movie.id)
+        )
+        if cart_item is not None:
+            moderator_ids = self.session.scalars(
+                select(User.id)
+                .join(UserGroup, User.group_id == UserGroup.id)
+                .where(
+                    UserGroup.name.in_([UserGroupEnum.MODERATOR, UserGroupEnum.ADMIN])
+                )
+            ).all()
+            self.session.add_all(
+                Notification(
+                    user_id=moderator_id,
+                    message=(
+                        f"Movie '{movie.name}' was deleted while present "
+                        "in a user's cart"
+                    ),
+                )
+                for moderator_id in moderator_ids
+            )
         self.session.delete(movie)
         self.session.commit()
 
