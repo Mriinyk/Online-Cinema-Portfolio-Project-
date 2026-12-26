@@ -100,6 +100,36 @@ class PaymentService:
             session_id=session.id,
         )
 
+    def confirm_checkout(
+        self,
+        user_id: int,
+        session_id: str,
+    ) -> PaymentResponse:
+        """Confirm a completed Stripe Checkout session."""
+
+        stripe.api_key = self.settings.stripe_secret_key
+        try:
+            session = cast(
+                dict[str, Any],
+                stripe.checkout.Session.retrieve(session_id),
+            )
+        except stripe.StripeError as error:
+            raise PaymentError(
+                502,
+                "Payment provider is unavailable",
+            ) from error
+
+        if session.get("status") != "complete":
+            raise PaymentError(409, "Checkout session is not completed")
+        if session.get("payment_status") != "paid":
+            raise PaymentError(409, "Payment has not been completed")
+
+        order_id, session_user_id = self._metadata(session)
+        if session_user_id != user_id:
+            raise PaymentError(403, "Checkout session belongs to another user")
+        self._get_order(user_id, order_id)
+        return self._complete_payment(session)
+
     def handle_webhook(
         self,
         payload: bytes,

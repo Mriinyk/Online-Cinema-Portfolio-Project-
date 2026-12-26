@@ -178,6 +178,27 @@ def test_checkout_webhook_history_and_refund(
     assert idempotent.status_code == 200
     assert idempotent.json()["id"] == payment_id
 
+    retrieve = Mock(
+        return_value={
+            "id": "cs_test",
+            "status": "complete",
+            "payment_status": "paid",
+            "payment_intent": "pi_test",
+            "metadata": {
+                "order_id": str(order_id),
+                "user_id": str(user.id),
+            },
+        }
+    )
+    monkeypatch.setattr(stripe.checkout.Session, "retrieve", retrieve)
+    confirm = client.get(
+        "/payments/confirm/cs_test",
+        headers=_headers(token),
+    )
+    assert confirm.status_code == 200
+    assert confirm.json()["id"] == payment_id
+    retrieve.assert_called_once_with("cs_test")
+
     history = client.get(
         "/payments",
         headers=_headers(token),

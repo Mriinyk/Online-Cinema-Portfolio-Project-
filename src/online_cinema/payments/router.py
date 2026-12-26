@@ -91,6 +91,27 @@ async def webhook(
 
 
 @payment_router.get(
+    "/confirm/{session_id}",
+    response_model=PaymentResponse,
+    summary="Confirm a Stripe Checkout session",
+)
+def confirm_checkout(
+    session_id: str,
+    current_user: Annotated[User, Depends(get_current_user)],
+    payment_service: Annotated[
+        PaymentService,
+        Depends(get_payment_service),
+    ],
+) -> PaymentResponse:
+    """Confirm a completed Checkout session for the current user."""
+
+    return payment_service.confirm_checkout(
+        current_user.id,
+        session_id,
+    )
+
+
+@payment_router.get(
     "",
     response_model=list[PaymentResponse],
     summary="List the current user's payments",
