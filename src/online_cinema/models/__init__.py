@@ -9,6 +9,7 @@ from online_cinema.models.auth import (
     UserProfile,
 )
 from online_cinema.models.base import Base
+from online_cinema.models.cart import Cart, CartItem
 from online_cinema.models.movie import (
     Certification,
     CommentLike,
@@ -28,6 +29,8 @@ from online_cinema.models.movie import (
 __all__ = [
     "ActivationToken",
     "Base",
+    "Cart",
+    "CartItem",
     "Certification",
     "CommentLike",
     "Director",
