@@ -133,6 +133,11 @@ class PaymentService:
             return self._complete_payment(session)
         if event_type == "checkout.session.expired":
             return self._cancel_payment(session)
+        if event_type == "checkout.session.async_payment_failed":
+            return self._cancel_payment(
+                session,
+                recommendation="Try a different payment method",
+            )
         return None
 
     def list_payments(self, user_id: int) -> list[PaymentResponse]:
@@ -258,6 +263,7 @@ class PaymentService:
     def _cancel_payment(
         self,
         session: dict[str, Any],
+        recommendation: str | None = None,
     ) -> PaymentResponse:
         external_id = cast(str, session.get("id"))
         existing = self.session.scalar(
@@ -287,7 +293,8 @@ class PaymentService:
             )
         self.session.commit()
         self.session.refresh(payment)
-        return self._to_response(self._get_payment(payment.id))
+        response = self._to_response(self._get_payment(payment.id))
+        return response.model_copy(update={"recommendation": recommendation})
 
     def _metadata(self, session: dict[str, Any]) -> tuple[int, int]:
         metadata = session.get("metadata")

@@ -293,6 +293,32 @@ def test_expired_checkout_and_invalid_webhook(
     assert expired.status_code == 200
     assert expired.json()["status"] == "canceled"
 
+    failed_event = {
+        "type": "checkout.session.async_payment_failed",
+        "data": {
+            "object": {
+                "id": "cs_failed",
+                "metadata": {
+                    "order_id": str(order_id),
+                    "user_id": str(user.id),
+                },
+            },
+        },
+    }
+    monkeypatch.setattr(
+        stripe.Webhook,
+        "construct_event",
+        Mock(return_value=failed_event),
+    )
+    failed = client.post(
+        "/payments/webhook",
+        content=b"{}",
+        headers={"stripe-signature": "sig"},
+    )
+    assert failed.status_code == 200
+    assert failed.json()["status"] == "canceled"
+    assert failed.json()["recommendation"] == "Try a different payment method"
+
     def invalid_event(*_args: object) -> None:
         raise stripe.SignatureVerificationError("invalid", "sig")
 
