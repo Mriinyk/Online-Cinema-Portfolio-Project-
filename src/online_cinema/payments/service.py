@@ -48,6 +48,19 @@ class PaymentService:
         order = self._get_order(user_id, order_id)
         if order.status != OrderStatus.PENDING:
             raise PaymentError(409, "Only pending orders can be paid")
+        unavailable = [
+            item.movie_id for item in order.items if not item.movie.is_available
+        ]
+        if unavailable:
+            raise PaymentError(409, "One or more movies are unavailable")
+
+        current_total = sum(
+            (item.movie.price for item in order.items),
+            start=Decimal("0"),
+        )
+        if order.total_amount != current_total:
+            order.total_amount = current_total
+            self.session.commit()
 
         stripe.api_key = self.settings.stripe_secret_key
         try:
@@ -215,7 +228,7 @@ class PaymentService:
                 PaymentItem(
                     payment_id=payment.id,
                     order_item_id=order_item.id,
-                    price_at_payment=order_item.price_at_order,
+                    price_at_payment=order_item.movie.price,
                 )
             )
             purchased = self.session.scalar(
@@ -269,7 +282,7 @@ class PaymentService:
                 PaymentItem(
                     payment_id=payment.id,
                     order_item_id=order_item.id,
-                    price_at_payment=order_item.price_at_order,
+                    price_at_payment=order_item.movie.price,
                 )
             )
         self.session.commit()

@@ -1,3 +1,4 @@
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -109,6 +110,14 @@ def test_checkout_webhook_history_and_refund(
         "payment-admin@example.com",
         UserGroupEnum.ADMIN,
     )
+    db_session.expire_all()
+    order = db_session.scalar(select(Order).where(Order.id == order_id))
+    assert order is not None
+    movie_record = db_session.scalar(select(Movie).where(Movie.id == movie.id))
+    assert movie_record is not None
+    movie_record.price = Decimal("15.00")
+    db_session.commit()
+
     session_create = Mock(
         return_value=SimpleNamespace(
             id="cs_test",
@@ -124,6 +133,14 @@ def test_checkout_webhook_history_and_refund(
     assert checkout.status_code == 200
     assert checkout.json()["session_id"] == "cs_test"
     session_create.assert_called_once()
+    assert (
+        session_create.call_args.kwargs["line_items"][0]["price_data"]["unit_amount"]
+        == 1500
+    )
+    db_session.expire_all()
+    order = db_session.scalar(select(Order).where(Order.id == order_id))
+    assert order is not None
+    assert order.total_amount == Decimal("15.00")
 
     event = {
         "type": "checkout.session.completed",
@@ -167,6 +184,8 @@ def test_checkout_webhook_history_and_refund(
     )
     assert history.status_code == 200
     assert history.json()[0]["external_payment_id"] == "pi_test"
+    assert history.json()[0]["amount"] == "15.00"
+    assert history.json()[0]["items"][0]["price_at_payment"] == "15.00"
 
     db_session.expire_all()
     order = db_session.scalar(select(Order).where(Order.id == order_id))
@@ -229,12 +248,26 @@ def test_expired_checkout_and_invalid_webhook(
     db_session: Session,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    user, token, _, order_id = _create_order(
+    user, token, movie, order_id = _create_order(
         client,
         db_session,
         "expired-payment@example.com",
         "Expired Payment",
     )
+    db_session.expire_all()
+    movie_record = db_session.scalar(select(Movie).where(Movie.id == movie.id))
+    assert movie_record is not None
+    movie_record.is_available = False
+    db_session.commit()
+
+    unavailable = client.post(
+        f"/payments/checkout/{order_id}",
+        headers=_headers(token),
+    )
+    assert unavailable.status_code == 409
+
+    movie_record.is_available = True
+    db_session.commit()
     expired_event = {
         "type": "checkout.session.expired",
         "data": {
