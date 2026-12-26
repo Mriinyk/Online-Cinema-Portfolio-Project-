@@ -1,7 +1,14 @@
 import uvicorn
 from fastapi import FastAPI
 
+from online_cinema.auth.router import (
+    admin_router,
+    auth_error_handler,
+    auth_router,
+)
+from online_cinema.auth.service import AuthError
 from online_cinema.core.config import get_settings
+from online_cinema.core.docs import register_docs_routes
 
 
 def create_app() -> FastAPI:
@@ -12,10 +19,14 @@ def create_app() -> FastAPI:
         title=settings.app_name,
         description="API for the Online Cinema platform",
         version="0.1.0",
-        docs_url="/docs",
-        redoc_url="/redoc",
-        openapi_url="/openapi.json",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
+    app.add_exception_handler(AuthError, auth_error_handler)
+    app.include_router(auth_router)
+    app.include_router(admin_router)
+    register_docs_routes(app)
 
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:
@@ -38,5 +49,3 @@ def run() -> None:
         port=8000,
         reload=get_settings().debug,
     )
-
-

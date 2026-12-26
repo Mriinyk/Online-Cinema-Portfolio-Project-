@@ -18,6 +18,14 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 7
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""
+    smtp_host: str = "localhost"
+    smtp_port: int = 1025
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "noreply@online-cinema.local"
+    frontend_url: str = "http://127.0.0.1:8000"
+    docs_username: str = "admin"
+    docs_password: str = "change-me"
 
     model_config = SettingsConfigDict(
         env_file=".env",

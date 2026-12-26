@@ -14,10 +14,25 @@ def test_health_endpoint(client: TestClient) -> None:
 
 
 def test_openapi_documentation(client: TestClient) -> None:
-    response = client.get("/openapi.json")
+    response = client.get(
+        "/openapi.json",
+        auth=("admin", "change-me"),
+    )
 
     assert response.status_code == 200
     assert response.json()["info"]["title"] == "Online Cinema"
+
+
+def test_api_documentation_requires_credentials(client: TestClient) -> None:
+    response = client.get("/docs")
+
+    assert response.status_code == 401
+
+
+def test_api_documentation_accepts_credentials(client: TestClient) -> None:
+    response = client.get("/docs", auth=("admin", "change-me"))
+
+    assert response.status_code == 200
 
 
 def test_run(monkeypatch: pytest.MonkeyPatch) -> None:
