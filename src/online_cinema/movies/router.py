@@ -518,6 +518,8 @@ def create_genre(
         Depends(get_movie_service),
     ],
 ) -> GenreResponse:
+    """Create a unique genre from the request's `name` field."""
+
     return GenreResponse.model_validate(movie_service.create_named(Genre, request.name))
 
 
@@ -534,6 +536,8 @@ def update_genre(
         Depends(get_movie_service),
     ],
 ) -> GenreResponse:
+    """Rename the genre identified by `record_id`."""
+
     return GenreResponse.model_validate(
         movie_service.update_named(Genre, record_id, request.name)
     )
@@ -551,6 +555,8 @@ def delete_genre(
         Depends(get_movie_service),
     ],
 ) -> MessageResponse:
+    """Delete the genre identified by `record_id`."""
+
     movie_service.delete_named(Genre, record_id)
     return MessageResponse(message="Genre deleted")
 
@@ -568,6 +574,8 @@ def create_star(
         Depends(get_movie_service),
     ],
 ) -> StarResponse:
+    """Create a unique actor/actress name from the request's `name` field."""
+
     return StarResponse.model_validate(movie_service.create_named(Star, request.name))
 
 
@@ -584,6 +592,8 @@ def update_star(
         Depends(get_movie_service),
     ],
 ) -> StarResponse:
+    """Rename the star identified by `record_id`."""
+
     return StarResponse.model_validate(
         movie_service.update_named(Star, record_id, request.name)
     )
@@ -601,6 +611,8 @@ def delete_star(
         Depends(get_movie_service),
     ],
 ) -> MessageResponse:
+    """Delete the star identified by `record_id`."""
+
     movie_service.delete_named(Star, record_id)
     return MessageResponse(message="Star deleted")
 
@@ -618,6 +630,8 @@ def create_director(
         Depends(get_movie_service),
     ],
 ) -> DirectorResponse:
+    """Create a unique director name from the request's `name` field."""
+
     return DirectorResponse.model_validate(
         movie_service.create_named(Director, request.name)
     )
@@ -636,6 +650,8 @@ def update_director(
         Depends(get_movie_service),
     ],
 ) -> DirectorResponse:
+    """Rename the director identified by `record_id`."""
+
     return DirectorResponse.model_validate(
         movie_service.update_named(Director, record_id, request.name)
     )
@@ -653,6 +669,8 @@ def delete_director(
         Depends(get_movie_service),
     ],
 ) -> MessageResponse:
+    """Delete the director identified by `record_id`."""
+
     movie_service.delete_named(Director, record_id)
     return MessageResponse(message="Director deleted")
 
@@ -670,6 +688,8 @@ def create_certification(
         Depends(get_movie_service),
     ],
 ) -> CertificationResponse:
+    """Create a unique certification from the request's `name` field."""
+
     return movie_service.create_certification(request.name)
 
 
@@ -686,6 +706,8 @@ def update_certification(
         Depends(get_movie_service),
     ],
 ) -> CertificationResponse:
+    """Rename the certification identified by `certification_id`."""
+
     return movie_service.update_certification(
         certification_id,
         request.name,
@@ -704,5 +726,7 @@ def delete_certification(
         Depends(get_movie_service),
     ],
 ) -> MessageResponse:
+    """Delete the certification identified by `certification_id`."""
+
     movie_service.delete_certification(certification_id)
     return MessageResponse(message="Certification deleted")
