@@ -1,0 +1,34 @@
+from unittest.mock import Mock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from online_cinema.main import run
+
+
+def test_health_endpoint(client: TestClient) -> None:
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_openapi_documentation(client: TestClient) -> None:
+    response = client.get("/openapi.json")
+
+    assert response.status_code == 200
+    assert response.json()["info"]["title"] == "Online Cinema"
+
+
+def test_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    uvicorn_run = Mock()
+    monkeypatch.setattr("online_cinema.main.uvicorn.run", uvicorn_run)
+
+    run()
+
+    uvicorn_run.assert_called_once_with(
+        "online_cinema.main:app",
+        host="127.0.0.1",
+        port=8000,
+        reload=True,
+    )
