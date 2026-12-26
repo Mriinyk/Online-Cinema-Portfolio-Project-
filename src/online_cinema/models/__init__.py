@@ -26,6 +26,11 @@ from online_cinema.models.movie import (
     Star,
 )
 from online_cinema.models.order import Order, OrderItem, OrderStatus
+from online_cinema.models.payment import (
+    Payment,
+    PaymentItem,
+    PaymentStatus,
+)
 
 __all__ = [
     "ActivationToken",
@@ -47,6 +52,9 @@ __all__ = [
     "Order",
     "OrderItem",
     "OrderStatus",
+    "Payment",
+    "PaymentItem",
+    "PaymentStatus",
     "PurchasedMovie",
     "ReactionType",
     "RefreshToken",

@@ -1,0 +1,289 @@
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+import stripe
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from online_cinema.auth.tokens import create_access_token
+from online_cinema.models.auth import User, UserGroup, UserGroupEnum
+from online_cinema.models.movie import (
+    Certification,
+    Genre,
+    Movie,
+    PurchasedMovie,
+)
+from online_cinema.models.order import Order, OrderStatus
+from online_cinema.models.payment import Payment, PaymentStatus
+
+
+def _create_user(
+    db_session: Session,
+    email: str,
+    group_name: UserGroupEnum,
+) -> tuple[User, str]:
+    group = db_session.scalar(select(UserGroup).where(UserGroup.name == group_name))
+    if group is None:
+        group = UserGroup(name=group_name)
+        db_session.add(group)
+        db_session.flush()
+    user = User(
+        email=email,
+        hashed_password="hash",
+        is_active=True,
+        group_id=group.id,
+    )
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+    token = create_access_token(str(user.id), "test-secret", 15)
+    return user, token
+
+
+def _headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _create_movie(
+    db_session: Session,
+    name: str,
+) -> Movie:
+    certification = Certification(name=f"{name} certification")
+    genre = Genre(name=f"{name} genre")
+    db_session.add_all([certification, genre])
+    db_session.flush()
+    movie = Movie(
+        name=name,
+        year=2024,
+        time=120,
+        imdb=8.5,
+        votes=100,
+        description=f"{name} description",
+        price="12.99",
+        certification_id=certification.id,
+        genres=[genre],
+    )
+    db_session.add(movie)
+    db_session.commit()
+    db_session.refresh(movie)
+    return movie
+
+
+def _create_order(
+    client: TestClient,
+    db_session: Session,
+    email: str,
+    movie_name: str,
+) -> tuple[User, str, Movie, int]:
+    user, token = _create_user(
+        db_session,
+        email,
+        UserGroupEnum.USER,
+    )
+    movie = _create_movie(db_session, movie_name)
+    cart = client.post(
+        f"/cart/items/{movie.id}",
+        headers=_headers(token),
+    )
+    assert cart.status_code == 200
+    order = client.post("/orders", headers=_headers(token))
+    assert order.status_code == 201
+    return user, token, movie, order.json()["order"]["id"]
+
+
+def test_checkout_webhook_history_and_refund(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user, token, movie, order_id = _create_order(
+        client,
+        db_session,
+        "payment@example.com",
+        "Payment Movie",
+    )
+    admin, admin_token = _create_user(
+        db_session,
+        "payment-admin@example.com",
+        UserGroupEnum.ADMIN,
+    )
+    session_create = Mock(
+        return_value=SimpleNamespace(
+            id="cs_test",
+            url="https://checkout.test/session",
+        )
+    )
+    monkeypatch.setattr(stripe.checkout.Session, "create", session_create)
+
+    checkout = client.post(
+        f"/payments/checkout/{order_id}",
+        headers=_headers(token),
+    )
+    assert checkout.status_code == 200
+    assert checkout.json()["session_id"] == "cs_test"
+    session_create.assert_called_once()
+
+    event = {
+        "type": "checkout.session.completed",
+        "data": {
+            "object": {
+                "id": "cs_test",
+                "payment_intent": "pi_test",
+                "metadata": {
+                    "order_id": str(order_id),
+                    "user_id": str(user.id),
+                },
+            },
+        },
+    }
+    construct_event = Mock(return_value=event)
+    monkeypatch.setattr(
+        stripe.Webhook,
+        "construct_event",
+        construct_event,
+    )
+    webhook = client.post(
+        "/payments/webhook",
+        content=b"{}",
+        headers={"stripe-signature": "sig"},
+    )
+    assert webhook.status_code == 200
+    assert webhook.json()["status"] == "successful"
+    payment_id = webhook.json()["id"]
+
+    idempotent = client.post(
+        "/payments/webhook",
+        content=b"{}",
+        headers={"stripe-signature": "sig"},
+    )
+    assert idempotent.status_code == 200
+    assert idempotent.json()["id"] == payment_id
+
+    history = client.get(
+        "/payments",
+        headers=_headers(token),
+    )
+    assert history.status_code == 200
+    assert history.json()[0]["external_payment_id"] == "pi_test"
+
+    db_session.expire_all()
+    order = db_session.scalar(select(Order).where(Order.id == order_id))
+    assert order is not None
+    assert order.status == OrderStatus.PAID
+    assert (
+        db_session.scalar(
+            select(PurchasedMovie).where(
+                PurchasedMovie.user_id == user.id,
+                PurchasedMovie.movie_id == movie.id,
+            )
+        )
+        is not None
+    )
+
+    admin_view = client.get(
+        "/moderator/payments",
+        headers=_headers(admin_token),
+        params={
+            "user_id": user.id,
+            "status": "successful",
+        },
+    )
+    assert admin_view.status_code == 200
+    assert len(admin_view.json()) == 1
+
+    regular_view = client.get(
+        "/moderator/payments",
+        headers=_headers(token),
+    )
+    assert regular_view.status_code == 403
+
+    refund_create = Mock(return_value={"id": "re_test"})
+    monkeypatch.setattr(stripe.Refund, "create", refund_create)
+    refund = client.post(
+        f"/moderator/payments/{payment_id}/refund",
+        headers=_headers(admin_token),
+    )
+    assert refund.status_code == 200
+    assert refund.json()["status"] == "refunded"
+    refund_create.assert_called_once_with(payment_intent="pi_test")
+
+    refund_again = client.post(
+        f"/moderator/payments/{payment_id}/refund",
+        headers=_headers(admin_token),
+    )
+    assert refund_again.status_code == 409
+
+    paid_checkout = client.post(
+        f"/payments/checkout/{order_id}",
+        headers=_headers(token),
+    )
+    assert paid_checkout.status_code == 409
+
+    assert admin.id
+
+
+def test_expired_checkout_and_invalid_webhook(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user, token, _, order_id = _create_order(
+        client,
+        db_session,
+        "expired-payment@example.com",
+        "Expired Payment",
+    )
+    expired_event = {
+        "type": "checkout.session.expired",
+        "data": {
+            "object": {
+                "id": "cs_expired",
+                "metadata": {
+                    "order_id": str(order_id),
+                    "user_id": str(user.id),
+                },
+            },
+        },
+    }
+    monkeypatch.setattr(
+        stripe.Webhook,
+        "construct_event",
+        Mock(return_value=expired_event),
+    )
+    expired = client.post(
+        "/payments/webhook",
+        content=b"{}",
+        headers={"stripe-signature": "sig"},
+    )
+    assert expired.status_code == 200
+    assert expired.json()["status"] == "canceled"
+
+    def invalid_event(*_args: object) -> None:
+        raise stripe.SignatureVerificationError("invalid", "sig")
+
+    monkeypatch.setattr(
+        stripe.Webhook,
+        "construct_event",
+        invalid_event,
+    )
+    invalid = client.post(
+        "/payments/webhook",
+        content=b"{}",
+        headers={"stripe-signature": "sig"},
+    )
+    assert invalid.status_code == 400
+
+    missing = client.post(
+        "/payments/checkout/999",
+        headers=_headers(token),
+    )
+    assert missing.status_code == 404
+
+    db_session.expire_all()
+    payment = db_session.scalar(
+        select(Payment).where(Payment.external_payment_id == "cs_expired")
+    )
+    assert payment is not None
+    assert payment.status == PaymentStatus.CANCELED
