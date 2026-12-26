@@ -38,6 +38,41 @@ poetry run ruff check .
 poetry run mypy
 ```
 
+## Database migrations
+
+Apply the latest schema migration:
+
+```powershell
+poetry run alembic upgrade head
+```
+
+Create a migration after changing SQLAlchemy models:
+
+```powershell
+poetry run alembic revision --autogenerate -m "describe schema change"
+```
+
+## Authentication API
+
+The authentication endpoints are documented in Swagger at `/docs` and ReDoc at
+`/redoc`. Both documentation pages and `/openapi.json` require HTTP Basic
+credentials configured by `DOCS_USERNAME` and `DOCS_PASSWORD`.
+
+The API provides account registration and activation, login, refresh/logout,
+password change/reset, and admin-only group activation/group changes.
+
+## Celery Beat
+
+Run the worker and scheduler in separate terminals:
+
+```powershell
+poetry run celery -A online_cinema.tasks.celery.celery_app worker --loglevel=INFO
+poetry run celery -A online_cinema.tasks.celery.celery_app beat --loglevel=INFO
+```
+
+The beat schedule removes expired activation, password reset, and refresh
+tokens every hour.
+
 ## Dependency export
 
 `requirements.txt` is generated from the Poetry lock file:
