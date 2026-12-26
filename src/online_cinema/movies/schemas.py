@@ -53,6 +53,8 @@ class MovieCreate(BaseModel):
     gross: float | None = Field(default=None, ge=0)
     description: str = Field(min_length=1)
     price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+    is_available: bool = True
+    region: str | None = Field(default=None, max_length=100)
     certification_id: int = Field(gt=0)
     genre_ids: list[int] = Field(default_factory=list)
     star_ids: list[int] = Field(default_factory=list)
@@ -74,6 +76,8 @@ class MovieUpdate(BaseModel):
         max_digits=10,
         decimal_places=2,
     )
+    is_available: bool | None = None
+    region: str | None = Field(default=None, max_length=100)
     certification_id: int | None = Field(default=None, gt=0)
     genre_ids: list[int] | None = None
     star_ids: list[int] | None = None
@@ -92,6 +96,8 @@ class MovieResponse(BaseModel):
     gross: float | None
     description: str
     price: Decimal
+    is_available: bool
+    region: str | None
     certification: CertificationResponse
     genres: list[GenreResponse]
     stars: list[StarResponse]

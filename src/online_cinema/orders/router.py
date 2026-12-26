@@ -50,10 +50,11 @@ def order_error_handler(_request: Request, error: Exception) -> JSONResponse:
 def create_order(
     current_user: Annotated[User, Depends(get_current_user)],
     order_service: Annotated[OrderService, Depends(get_order_service)],
+    region: Annotated[str | None, Query(max_length=100)] = None,
 ) -> OrderCreateResponse:
     """Create a pending order using current movie prices."""
 
-    return order_service.create_order(current_user.id)
+    return order_service.create_order(current_user.id, region)
 
 
 @order_router.get(

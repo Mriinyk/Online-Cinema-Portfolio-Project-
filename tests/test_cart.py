@@ -42,6 +42,7 @@ def _headers(token: str) -> dict[str, str]:
 def _create_movie(
     db_session: Session,
     name: str,
+    is_available: bool = True,
 ) -> Movie:
     certification = Certification(name=f"{name} certification")
     genre = Genre(name=f"{name} genre")
@@ -55,6 +56,7 @@ def _create_movie(
         votes=100,
         description=f"{name} description",
         price="12.99",
+        is_available=is_available,
         certification_id=certification.id,
         genres=[genre],
     )
@@ -121,6 +123,17 @@ def test_cart_lifecycle(
         headers=headers,
     )
     assert missing_movie.status_code == 404
+
+    unavailable = _create_movie(
+        db_session,
+        "Unavailable Movie",
+        is_available=False,
+    )
+    unavailable_response = client.post(
+        f"/cart/items/{unavailable.id}",
+        headers=headers,
+    )
+    assert unavailable_response.status_code == 409
 
     assert user.id
 

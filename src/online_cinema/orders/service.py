@@ -25,7 +25,11 @@ class OrderService:
     def __init__(self, session: Session) -> None:
         self.session = session
 
-    def create_order(self, user_id: int) -> OrderCreateResponse:
+    def create_order(
+        self,
+        user_id: int,
+        region: str | None,
+    ) -> OrderCreateResponse:
         cart = self.session.scalar(
             select(Cart)
             .where(Cart.user_id == user_id)
@@ -43,7 +47,12 @@ class OrderService:
                     PurchasedMovie.movie_id == item.movie_id,
                 )
             )
-            if purchased is None:
+            is_region_locked = (
+                region is not None
+                and item.movie.region is not None
+                and item.movie.region != region
+            )
+            if purchased is None and item.movie.is_available and not is_region_locked:
                 available_items.append(item)
             else:
                 excluded_movie_ids.append(item.movie_id)

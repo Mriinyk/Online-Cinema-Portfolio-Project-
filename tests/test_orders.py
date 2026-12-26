@@ -47,6 +47,7 @@ def _create_movie(
     db_session: Session,
     name: str,
     price: str = "12.99",
+    region: str | None = None,
 ) -> Movie:
     certification = Certification(name=f"{name} certification")
     genre = Genre(name=f"{name} genre")
@@ -60,6 +61,7 @@ def _create_movie(
         votes=100,
         description=f"{name} description",
         price=price,
+        region=region,
         certification_id=certification.id,
         genres=[genre],
     )
@@ -241,3 +243,39 @@ def test_admin_order_filters(
     assert unknown_user.json() == []
 
     assert admin.id
+
+
+def test_order_excludes_region_locked_movies(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    user, token = _create_user(
+        db_session,
+        "region-order@example.com",
+        UserGroupEnum.USER,
+    )
+    available = _create_movie(
+        db_session,
+        "US Movie",
+        "10.00",
+        region="US",
+    )
+    locked = _create_movie(
+        db_session,
+        "EU Movie",
+        "20.00",
+        region="EU",
+    )
+    _add_to_cart(client, token, available.id)
+    _add_to_cart(client, token, locked.id)
+
+    create = client.post(
+        "/orders",
+        headers=_headers(token),
+        params={"region": "US"},
+    )
+    assert create.status_code == 201
+    assert create.json()["excluded_movie_ids"] == [locked.id]
+    assert create.json()["order"]["items"][0]["movie_id"] == available.id
+
+    assert user.id
