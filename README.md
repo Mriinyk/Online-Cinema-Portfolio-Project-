@@ -61,6 +61,23 @@ credentials configured by `DOCS_USERNAME` and `DOCS_PASSWORD`.
 The API provides account registration and activation, login, refresh/logout,
 password change/reset, and admin-only group activation/group changes.
 
+## Movie catalog API
+
+The movie API supports:
+
+- Paginated catalog browsing, full-text search, filters, and sorting.
+- Movie details, genres, stars, directors, and certifications.
+- User favorites, 1-to-10 ratings, like/dislike reactions, comments, replies,
+  comment likes, and notifications.
+- Moderator/admin CRUD for movies, genres, stars, directors, and
+  certifications.
+- Deletion protection for movies that have been purchased.
+
+Swagger and ReDoc describe the request schemas and response models. Use
+`GET /movies` for catalog queries and `GET /movies/{movie_id}` for details.
+Authenticated user actions require a Bearer access token. Moderator actions
+require the `MODERATOR` or `ADMIN` group.
+
 ## Celery Beat
 
 Run the worker and scheduler in separate terminals:

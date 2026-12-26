@@ -9,15 +9,43 @@ from online_cinema.models.auth import (
     UserProfile,
 )
 from online_cinema.models.base import Base
+from online_cinema.models.movie import (
+    Certification,
+    CommentLike,
+    Director,
+    Genre,
+    Movie,
+    MovieComment,
+    MovieFavorite,
+    MovieRating,
+    MovieReaction,
+    Notification,
+    PurchasedMovie,
+    ReactionType,
+    Star,
+)
 
 __all__ = [
     "ActivationToken",
     "Base",
+    "Certification",
+    "CommentLike",
+    "Director",
     "GenderEnum",
     "PasswordResetToken",
+    "Genre",
+    "Movie",
+    "MovieComment",
+    "MovieFavorite",
+    "MovieRating",
+    "MovieReaction",
+    "Notification",
+    "PurchasedMovie",
+    "ReactionType",
     "RefreshToken",
     "User",
     "UserGroup",
     "UserGroupEnum",
     "UserProfile",
+    "Star",
 ]
