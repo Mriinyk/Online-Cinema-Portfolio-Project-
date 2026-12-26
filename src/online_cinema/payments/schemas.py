@@ -26,3 +26,4 @@ class PaymentResponse(BaseModel):
     amount: Decimal
     external_payment_id: str | None
     items: list[PaymentItemResponse]
+    recommendation: str | None = None
