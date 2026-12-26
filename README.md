@@ -117,10 +117,13 @@ The payment module uses Stripe Checkout:
 
 - Authenticated users create Checkout sessions for pending orders.
 - Stripe webhooks validate successful or expired sessions.
+- Failed async payments return a recommendation to try another payment method.
 - Successful webhooks create payment records/items, mark the order paid,
   record purchased movies, and send a confirmation email.
 - Users can view payment history.
 - Administrators can filter payments and refund successful payments.
+- Authenticated users can confirm a completed Checkout session through
+  `GET /payments/confirm/{session_id}`.
 
 Configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and the frontend
 URLs in `.env`. Webhook requests must include the `stripe-signature` header.

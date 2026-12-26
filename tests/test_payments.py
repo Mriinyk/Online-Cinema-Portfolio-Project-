@@ -367,3 +367,153 @@ def test_expired_checkout_and_invalid_webhook(
     )
     assert payment is not None
     assert payment.status == PaymentStatus.CANCELED
+
+
+def test_payment_error_paths(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user, token, _, order_id = _create_order(
+        client,
+        db_session,
+        "payment-errors@example.com",
+        "Payment Errors",
+    )
+
+    def stripe_error(*_args: object, **_kwargs: object) -> None:
+        raise stripe.StripeError("provider unavailable")
+
+    monkeypatch.setattr(stripe.checkout.Session, "create", stripe_error)
+    checkout_error = client.post(
+        f"/payments/checkout/{order_id}",
+        headers=_headers(token),
+    )
+    assert checkout_error.status_code == 502
+
+    monkeypatch.setattr(
+        stripe.checkout.Session,
+        "retrieve",
+        Mock(return_value={"status": "open"}),
+    )
+    incomplete = client.get(
+        "/payments/confirm/cs_open",
+        headers=_headers(token),
+    )
+    assert incomplete.status_code == 409
+
+    monkeypatch.setattr(
+        stripe.checkout.Session,
+        "retrieve",
+        Mock(
+            return_value={
+                "status": "complete",
+                "payment_status": "unpaid",
+            }
+        ),
+    )
+    unpaid = client.get(
+        "/payments/confirm/cs_unpaid",
+        headers=_headers(token),
+    )
+    assert unpaid.status_code == 409
+
+    monkeypatch.setattr(
+        stripe.checkout.Session,
+        "retrieve",
+        Mock(
+            return_value={
+                "status": "complete",
+                "payment_status": "paid",
+                "metadata": {},
+            }
+        ),
+    )
+    invalid_metadata = client.get(
+        "/payments/confirm/cs_invalid",
+        headers=_headers(token),
+    )
+    assert invalid_metadata.status_code == 400
+
+    monkeypatch.setattr(
+        stripe.checkout.Session,
+        "retrieve",
+        Mock(
+            return_value={
+                "status": "complete",
+                "payment_status": "paid",
+                "metadata": {
+                    "order_id": str(order_id),
+                    "user_id": "999",
+                },
+            }
+        ),
+    )
+    wrong_user = client.get(
+        "/payments/confirm/cs_wrong_user",
+        headers=_headers(token),
+    )
+    assert wrong_user.status_code == 403
+
+    monkeypatch.setattr(
+        stripe.checkout.Session,
+        "retrieve",
+        stripe_error,
+    )
+    provider_error = client.get(
+        "/payments/confirm/cs_error",
+        headers=_headers(token),
+    )
+    assert provider_error.status_code == 502
+
+    unknown_refund = client.post(
+        "/moderator/payments/999/refund",
+        headers=_headers(token),
+    )
+    assert unknown_refund.status_code == 403
+
+    admin, admin_token = _create_user(
+        db_session,
+        "payment-error-admin@example.com",
+        UserGroupEnum.ADMIN,
+    )
+    unknown_refund_admin = client.post(
+        "/moderator/payments/999/refund",
+        headers=_headers(admin_token),
+    )
+    assert unknown_refund_admin.status_code == 404
+
+    missing_external = Payment(
+        user_id=user.id,
+        order_id=order_id,
+        status=PaymentStatus.SUCCESSFUL,
+        amount=Decimal("12.99"),
+        external_payment_id=None,
+    )
+    db_session.add(missing_external)
+    db_session.commit()
+    db_session.refresh(missing_external)
+    missing_external_response = client.post(
+        f"/moderator/payments/{missing_external.id}/refund",
+        headers=_headers(admin_token),
+    )
+    assert missing_external_response.status_code == 409
+
+    provider_payment = Payment(
+        user_id=user.id,
+        order_id=order_id,
+        status=PaymentStatus.SUCCESSFUL,
+        amount=Decimal("12.99"),
+        external_payment_id="pi_provider_error",
+    )
+    db_session.add(provider_payment)
+    db_session.commit()
+    db_session.refresh(provider_payment)
+    monkeypatch.setattr(stripe.Refund, "create", stripe_error)
+    provider_refund = client.post(
+        f"/moderator/payments/{provider_payment.id}/refund",
+        headers=_headers(admin_token),
+    )
+    assert provider_refund.status_code == 502
+
+    assert user.id and admin.id
