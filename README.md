@@ -120,8 +120,12 @@ The payment module uses Stripe Checkout:
 - Failed async payments return a recommendation to try another payment method.
 - Successful webhooks create payment records/items, mark the order paid,
   record purchased movies, and send a confirmation email.
+- Checkout sessions are expired when an order is canceled or replaced.
+- A late successful payment for a canceled order is refunded automatically.
+- Stripe amount totals are compared with the order snapshot before success.
 - Users can view payment history.
 - Administrators can filter payments and refund successful payments.
+- Refunds revoke purchased-movie access and cancel the related order.
 - Authenticated users can confirm a completed Checkout session through
   `GET /payments/confirm/{session_id}`.
 
@@ -139,6 +143,9 @@ poetry run celery -A online_cinema.tasks.celery.celery_app beat --loglevel=INFO
 
 The beat schedule removes expired activation, password reset, and refresh
 tokens every hour.
+
+Email delivery is queued through Celery. Registration, password reset,
+payment confirmation, and other email actions do not block the API request.
 
 ## Dependency export 
 

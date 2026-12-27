@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from online_cinema.auth.tokens import create_access_token
+from online_cinema.core.config import Settings
 from online_cinema.models.auth import User, UserGroup, UserGroupEnum
 from online_cinema.models.movie import (
     Certification,
@@ -18,6 +19,7 @@ from online_cinema.models.movie import (
 )
 from online_cinema.models.order import Order, OrderStatus
 from online_cinema.models.payment import Payment, PaymentStatus
+from online_cinema.payments.service import PaymentService
 
 
 def _create_user(
@@ -135,12 +137,12 @@ def test_checkout_webhook_history_and_refund(
     session_create.assert_called_once()
     assert (
         session_create.call_args.kwargs["line_items"][0]["price_data"]["unit_amount"]
-        == 1500
+        == 1299
     )
     db_session.expire_all()
     order = db_session.scalar(select(Order).where(Order.id == order_id))
     assert order is not None
-    assert order.total_amount == Decimal("15.00")
+    assert order.total_amount == Decimal("12.99")
 
     event = {
         "type": "checkout.session.completed",
@@ -148,6 +150,7 @@ def test_checkout_webhook_history_and_refund(
             "object": {
                 "id": "cs_test",
                 "payment_intent": "pi_test",
+                "amount_total": 1299,
                 "metadata": {
                     "order_id": str(order_id),
                     "user_id": str(user.id),
@@ -184,6 +187,7 @@ def test_checkout_webhook_history_and_refund(
             "status": "complete",
             "payment_status": "paid",
             "payment_intent": "pi_test",
+            "amount_total": 1299,
             "metadata": {
                 "order_id": str(order_id),
                 "user_id": str(user.id),
@@ -205,8 +209,8 @@ def test_checkout_webhook_history_and_refund(
     )
     assert history.status_code == 200
     assert history.json()[0]["external_payment_id"] == "pi_test"
-    assert history.json()[0]["amount"] == "15.00"
-    assert history.json()[0]["items"][0]["price_at_payment"] == "15.00"
+    assert history.json()[0]["amount"] == "12.99"
+    assert history.json()[0]["items"][0]["price_at_payment"] == "12.99"
 
     db_session.expire_all()
     order = db_session.scalar(select(Order).where(Order.id == order_id))
@@ -248,6 +252,19 @@ def test_checkout_webhook_history_and_refund(
     assert refund.status_code == 200
     assert refund.json()["status"] == "refunded"
     refund_create.assert_called_once_with(payment_intent="pi_test")
+    db_session.expire_all()
+    refunded_order = db_session.scalar(select(Order).where(Order.id == order_id))
+    assert refunded_order is not None
+    assert refunded_order.status == OrderStatus.CANCELED
+    assert (
+        db_session.scalar(
+            select(PurchasedMovie).where(
+                PurchasedMovie.user_id == user.id,
+                PurchasedMovie.movie_id == movie.id,
+            )
+        )
+        is None
+    )
 
     refund_again = client.post(
         f"/moderator/payments/{payment_id}/refund",
@@ -435,6 +452,32 @@ def test_payment_error_paths(
     )
     assert invalid_metadata.status_code == 400
 
+    mismatch_event = {
+        "type": "checkout.session.completed",
+        "data": {
+            "object": {
+                "id": "cs_mismatch",
+                "payment_intent": "pi_mismatch",
+                "amount_total": 1000,
+                "metadata": {
+                    "order_id": str(order_id),
+                    "user_id": str(user.id),
+                },
+            },
+        },
+    }
+    monkeypatch.setattr(
+        stripe.Webhook,
+        "construct_event",
+        Mock(return_value=mismatch_event),
+    )
+    mismatch = client.post(
+        "/payments/webhook",
+        content=b"{}",
+        headers={"stripe-signature": "sig"},
+    )
+    assert mismatch.status_code == 409
+
     monkeypatch.setattr(
         stripe.checkout.Session,
         "retrieve",
@@ -517,3 +560,175 @@ def test_payment_error_paths(
     assert provider_refund.status_code == 502
 
     assert user.id and admin.id
+
+
+def test_cancel_expires_checkout_and_recheckout_expires_previous(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user, token, _, order_id = _create_order(
+        client,
+        db_session,
+        "checkout-lifecycle@example.com",
+        "Checkout Lifecycle",
+    )
+    session_create = Mock(
+        side_effect=[
+            SimpleNamespace(
+                id="cs_old",
+                url="https://checkout.test/old",
+            ),
+            SimpleNamespace(
+                id="cs_new",
+                url="https://checkout.test/new",
+            ),
+        ]
+    )
+    session_expire = Mock()
+    monkeypatch.setattr(stripe.checkout.Session, "create", session_create)
+    monkeypatch.setattr(stripe.checkout.Session, "expire", session_expire)
+
+    first = client.post(
+        f"/payments/checkout/{order_id}",
+        headers=_headers(token),
+    )
+    second = client.post(
+        f"/payments/checkout/{order_id}",
+        headers=_headers(token),
+    )
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert second.json()["session_id"] == "cs_new"
+    session_expire.assert_called_once_with("cs_old")
+
+    cancel = client.post(
+        f"/orders/{order_id}/cancel",
+        headers=_headers(token),
+    )
+    assert cancel.status_code == 200
+    assert cancel.json()["status"] == "canceled"
+    assert session_expire.call_args_list[-1].args == ("cs_new",)
+
+    db_session.expire_all()
+    order = db_session.scalar(select(Order).where(Order.id == order_id))
+    assert order is not None
+    assert order.stripe_checkout_session_id is None
+    assert user.id
+
+
+def test_late_payment_after_cancel_is_refunded(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user, token, movie, order_id = _create_order(
+        client,
+        db_session,
+        "late-payment@example.com",
+        "Late Payment",
+    )
+    monkeypatch.setattr(
+        stripe.checkout.Session,
+        "create",
+        Mock(
+            return_value=SimpleNamespace(
+                id="cs_late",
+                url="https://checkout.test/late",
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        stripe.checkout.Session,
+        "expire",
+        Mock(),
+    )
+    checkout = client.post(
+        f"/payments/checkout/{order_id}",
+        headers=_headers(token),
+    )
+    assert checkout.status_code == 200
+    cancel = client.post(
+        f"/orders/{order_id}/cancel",
+        headers=_headers(token),
+    )
+    assert cancel.status_code == 200
+
+    refund_create = Mock(return_value={"id": "re_late"})
+    monkeypatch.setattr(stripe.Refund, "create", refund_create)
+    event = {
+        "type": "checkout.session.completed",
+        "data": {
+            "object": {
+                "id": "cs_late",
+                "payment_intent": "pi_late",
+                "amount_total": 1299,
+                "metadata": {
+                    "order_id": str(order_id),
+                    "user_id": str(user.id),
+                },
+            },
+        },
+    }
+    monkeypatch.setattr(
+        stripe.Webhook,
+        "construct_event",
+        Mock(return_value=event),
+    )
+    webhook = client.post(
+        "/payments/webhook",
+        content=b"{}",
+        headers={"stripe-signature": "sig"},
+    )
+    assert webhook.status_code == 200
+    assert webhook.json()["status"] == "refunded"
+    refund_create.assert_called_once_with(payment_intent="pi_late")
+
+    db_session.expire_all()
+    assert (
+        db_session.scalar(
+            select(PurchasedMovie).where(
+                PurchasedMovie.user_id == user.id,
+                PurchasedMovie.movie_id == movie.id,
+            )
+        )
+        is None
+    )
+
+
+def test_duplicate_external_payment_returns_existing(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    user, _, _, order_id = _create_order(
+        client,
+        db_session,
+        "duplicate-payment@example.com",
+        "Duplicate Payment",
+    )
+    order = db_session.scalar(select(Order).where(Order.id == order_id))
+    assert order is not None
+    existing = Payment(
+        user_id=user.id,
+        order_id=order.id,
+        status=PaymentStatus.SUCCESSFUL,
+        amount=Decimal("12.99"),
+        external_payment_id="pi_duplicate",
+    )
+    db_session.add(existing)
+    db_session.commit()
+
+    service = PaymentService(
+        db_session,
+        Mock(),
+        Settings(secret_key="test-secret"),
+    )
+    result = service._record_payment(
+        order,
+        "pi_duplicate",
+        PaymentStatus.SUCCESSFUL,
+        Decimal("12.99"),
+        mark_paid=True,
+    )
+
+    assert result.id == existing.id

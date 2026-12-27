@@ -22,6 +22,7 @@ from online_cinema.models.movie import (
     ReactionType,
     Star,
 )
+from online_cinema.models.order import Order, OrderItem, OrderStatus
 from online_cinema.movies.schemas import (
     CertificationResponse,
     CommentResponse,
@@ -183,6 +184,16 @@ class MovieService:
         )
         if purchased is not None:
             raise MovieError(409, "A purchased movie cannot be deleted")
+        pending_order = self.session.scalar(
+            select(OrderItem.id)
+            .join(Order)
+            .where(
+                OrderItem.movie_id == movie.id,
+                Order.status == OrderStatus.PENDING,
+            )
+        )
+        if pending_order is not None:
+            raise MovieError(409, "A movie in a pending order cannot be deleted")
         cart_item = self.session.scalar(
             select(CartItem).where(CartItem.movie_id == movie.id)
         )

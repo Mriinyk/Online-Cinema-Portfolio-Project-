@@ -461,6 +461,47 @@ def test_purchased_movie_cannot_be_deleted(
     assert response.status_code == 409
 
 
+def test_movie_in_pending_order_cannot_be_deleted(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    moderator, moderator_token = _create_user(
+        db_session,
+        "pending-moderator@example.com",
+        UserGroupEnum.MODERATOR,
+    )
+    user, user_token = _create_user(
+        db_session,
+        "pending-user@example.com",
+        UserGroupEnum.USER,
+    )
+    catalog_ids = _create_catalog(client, moderator_token)
+    movie = _create_movie(
+        client,
+        moderator_token,
+        *catalog_ids,
+    )
+    movie_id = int(movie["id"])
+
+    cart = client.post(
+        f"/cart/items/{movie_id}",
+        headers=_headers(user_token),
+    )
+    assert cart.status_code == 200
+    order = client.post(
+        "/orders",
+        headers=_headers(user_token),
+    )
+    assert order.status_code == 201
+
+    response = client.delete(
+        f"/moderator/movies/{movie_id}",
+        headers=_headers(moderator_token),
+    )
+    assert response.status_code == 409
+    assert moderator.id and user.id
+
+
 def test_delete_movie_in_cart_notifies_moderators(
     client: TestClient,
     db_session: Session,

@@ -3,7 +3,8 @@ from decimal import Decimal
 from typing import Any, cast
 
 import stripe
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
 
 from online_cinema.auth.email import EmailService
@@ -48,18 +49,21 @@ class PaymentService:
         order = self._get_order(user_id, order_id)
         if order.status != OrderStatus.PENDING:
             raise PaymentError(409, "Only pending orders can be paid")
+        snapshot_total = sum(
+            (item.price_at_order for item in order.items),
+            start=Decimal("0"),
+        )
+        if order.total_amount != snapshot_total:
+            raise PaymentError(409, "Order total does not match its items")
         unavailable = [
             item.movie_id for item in order.items if not item.movie.is_available
         ]
         if unavailable:
             raise PaymentError(409, "One or more movies are unavailable")
 
-        current_total = sum(
-            (item.movie.price for item in order.items),
-            start=Decimal("0"),
-        )
-        if order.total_amount != current_total:
-            order.total_amount = current_total
+        if order.stripe_checkout_session_id is not None:
+            self._expire_checkout_session(order.stripe_checkout_session_id)
+            order.stripe_checkout_session_id = None
             self.session.commit()
 
         stripe.api_key = self.settings.stripe_secret_key
@@ -70,7 +74,7 @@ class PaymentService:
                     {
                         "price_data": {
                             "currency": "usd",
-                            "unit_amount": int(item.movie.price * 100),
+                            "unit_amount": int(item.price_at_order * 100),
                             "product_data": {
                                 "name": item.movie.name,
                             },
@@ -95,10 +99,33 @@ class PaymentService:
                 "Payment provider is unavailable",
             ) from error
 
+        order.stripe_checkout_session_id = session.id
+        try:
+            self.session.commit()
+        except SQLAlchemyError as error:
+            self.session.rollback()
+            self._expire_checkout_session(session.id)
+            raise PaymentError(
+                500,
+                "Could not save checkout session",
+            ) from error
+
         return CheckoutResponse(
             checkout_url=cast(str, session.url),
             session_id=session.id,
         )
+
+    def _expire_checkout_session(self, session_id: str) -> None:
+        stripe.api_key = self.settings.stripe_secret_key
+        try:
+            stripe.checkout.Session.expire(session_id)
+        except stripe.InvalidRequestError:
+            return
+        except stripe.StripeError as error:
+            raise PaymentError(
+                502,
+                "Payment provider is unavailable",
+            ) from error
 
     def confirm_checkout(
         self,
@@ -226,6 +253,15 @@ class PaymentService:
             ) from error
 
         payment.status = PaymentStatus.REFUNDED
+        order = self._get_order(payment.user_id, payment.order_id)
+        movie_ids = [item.movie_id for item in order.items]
+        self.session.execute(
+            delete(PurchasedMovie).where(
+                PurchasedMovie.user_id == payment.user_id,
+                PurchasedMovie.movie_id.in_(movie_ids),
+            )
+        )
+        order.status = OrderStatus.CANCELED
         self.session.commit()
         self.session.refresh(payment)
         return self._to_response(payment)
@@ -246,48 +282,95 @@ class PaymentService:
 
         order_id, user_id = self._metadata(session)
         order = self._get_order(user_id, order_id)
+        amount = self._stripe_amount(session)
+        if order.total_amount != amount:
+            raise PaymentError(409, "Payment amount does not match the order")
+
+        if order.status == OrderStatus.CANCELED:
+            stripe.api_key = self.settings.stripe_secret_key
+            try:
+                stripe.Refund.create(payment_intent=external_id)
+            except stripe.StripeError as error:
+                raise PaymentError(
+                    502,
+                    "Payment provider is unavailable",
+                ) from error
+            return self._record_payment(
+                order,
+                external_id,
+                PaymentStatus.REFUNDED,
+                amount,
+                mark_paid=False,
+            )
         if order.status != OrderStatus.PENDING:
             raise PaymentError(409, "Order is not pending")
 
+        return self._record_payment(
+            order,
+            external_id,
+            PaymentStatus.SUCCESSFUL,
+            amount,
+            mark_paid=True,
+        )
+
+    def _record_payment(
+        self,
+        order: Order,
+        external_id: str,
+        status: PaymentStatus,
+        amount: Decimal,
+        mark_paid: bool,
+    ) -> PaymentResponse:
         payment = Payment(
-            user_id=user_id,
+            user_id=order.user_id,
             order_id=order.id,
-            status=PaymentStatus.SUCCESSFUL,
-            amount=order.total_amount or Decimal("0"),
+            status=status,
+            amount=amount,
             external_payment_id=external_id,
         )
         self.session.add(payment)
-        self.session.flush()
-        for order_item in order.items:
-            self.session.add(
-                PaymentItem(
-                    payment_id=payment.id,
-                    order_item_id=order_item.id,
-                    price_at_payment=order_item.movie.price,
-                )
-            )
-            purchased = self.session.scalar(
-                select(PurchasedMovie).where(
-                    PurchasedMovie.user_id == user_id,
-                    PurchasedMovie.movie_id == order_item.movie_id,
-                )
-            )
-            if purchased is None:
+        try:
+            self.session.flush()
+            for order_item in order.items:
                 self.session.add(
-                    PurchasedMovie(
-                        user_id=user_id,
-                        movie_id=order_item.movie_id,
+                    PaymentItem(
+                        payment_id=payment.id,
+                        order_item_id=order_item.id,
+                        price_at_payment=order_item.price_at_order,
                     )
                 )
-
-        order.status = OrderStatus.PAID
-        self.session.commit()
+                if mark_paid:
+                    purchased = self.session.scalar(
+                        select(PurchasedMovie).where(
+                            PurchasedMovie.user_id == order.user_id,
+                            PurchasedMovie.movie_id == order_item.movie_id,
+                        )
+                    )
+                    if purchased is None:
+                        self.session.add(
+                            PurchasedMovie(
+                                user_id=order.user_id,
+                                movie_id=order_item.movie_id,
+                            )
+                        )
+            if mark_paid:
+                order.status = OrderStatus.PAID
+            self.session.commit()
+        except IntegrityError:
+            self.session.rollback()
+            existing = self.session.scalar(
+                select(Payment).where(Payment.external_payment_id == external_id)
+            )
+            if existing is not None:
+                return self._to_response(existing)
+            raise
         self.session.refresh(payment)
-        self.email_service.send(
-            self._get_user_email(user_id),
-            "Payment confirmed",
-            f"Your payment for order #{order.id} was successful.",
-        )
+        if mark_paid:
+            self.email_service.send(
+                self._get_user_email(order.user_id),
+                "Payment confirmed",
+                f"Your payment for order #{order.id} was successful.",
+            )
         return self._to_response(self._get_payment(payment.id))
 
     def _cancel_payment(
@@ -304,27 +387,20 @@ class PaymentService:
 
         order_id, user_id = self._metadata(session)
         order = self._get_order(user_id, order_id)
-        payment = Payment(
-            user_id=user_id,
-            order_id=order.id,
-            status=PaymentStatus.CANCELED,
-            amount=order.total_amount or Decimal("0"),
-            external_payment_id=external_id,
+        response = self._record_payment(
+            order,
+            external_id,
+            PaymentStatus.CANCELED,
+            order.total_amount or Decimal("0"),
+            mark_paid=False,
         )
-        self.session.add(payment)
-        self.session.flush()
-        for order_item in order.items:
-            self.session.add(
-                PaymentItem(
-                    payment_id=payment.id,
-                    order_item_id=order_item.id,
-                    price_at_payment=order_item.movie.price,
-                )
-            )
-        self.session.commit()
-        self.session.refresh(payment)
-        response = self._to_response(self._get_payment(payment.id))
         return response.model_copy(update={"recommendation": recommendation})
+
+    def _stripe_amount(self, session: dict[str, Any]) -> Decimal:
+        amount_total = session.get("amount_total")
+        if not isinstance(amount_total, int):
+            raise PaymentError(400, "Invalid Stripe amount")
+        return Decimal(amount_total) / Decimal("100")
 
     def _metadata(self, session: dict[str, Any]) -> tuple[int, int]:
         metadata = session.get("metadata")

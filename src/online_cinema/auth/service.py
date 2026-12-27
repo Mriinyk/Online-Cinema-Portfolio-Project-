@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from secrets import token_urlsafe
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from online_cinema.auth.email import EmailService
@@ -172,6 +172,9 @@ class AuthService:
         if not verify_password(request.old_password, user.hashed_password):
             raise AuthError(400, "Old password is incorrect")
         user.hashed_password = hash_password(request.new_password)
+        self.session.execute(
+            delete(RefreshToken).where(RefreshToken.user_id == user.id)
+        )
         self.session.commit()
 
     def request_password_reset(self, email: str) -> None:
@@ -211,6 +214,9 @@ class AuthService:
             raise AuthError(400, "Password reset token is invalid")
 
         reset_token.user.hashed_password = hash_password(request.new_password)
+        self.session.execute(
+            delete(RefreshToken).where(RefreshToken.user_id == reset_token.user_id)
+        )
         self.session.delete(reset_token)
         self.session.commit()
 
