@@ -118,6 +118,12 @@ def test_change_password_and_password_reset(
         },
     )
     assert change_response.status_code == 200
+    assert (
+        db_session.scalar(
+            select(RefreshToken).where(RefreshToken.token == tokens["refresh_token"])
+        )
+        is None
+    )
 
     old_login = client.post(
         "/auth/login",
@@ -146,6 +152,12 @@ def test_change_password_and_password_reset(
         },
     )
     assert confirm_response.status_code == 200
+    assert (
+        db_session.scalar(
+            select(RefreshToken).where(RefreshToken.token == tokens["refresh_token"])
+        )
+        is None
+    )
     _login(client, "user@example.com", "ResetPass3!")
 
 

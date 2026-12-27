@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from online_cinema.auth.dependencies import get_current_user, require_roles
+from online_cinema.core.config import Settings, get_settings
 from online_cinema.database import get_db
 from online_cinema.models.auth import User, UserGroupEnum
 from online_cinema.models.order import OrderStatus
@@ -24,10 +25,11 @@ moderator_order_router = APIRouter(
 
 def get_order_service(
     session: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> OrderService:
     """Build an order service for a request."""
 
-    return OrderService(session)
+    return OrderService(session, settings)
 
 
 def order_error_handler(_request: Request, error: Exception) -> JSONResponse:

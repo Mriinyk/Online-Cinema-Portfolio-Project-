@@ -2,7 +2,8 @@ from email.message import EmailMessage
 from smtplib import SMTP
 from typing import Protocol
 
-from online_cinema.core.config import Settings, get_settings
+from online_cinema.core.config import Settings
+from online_cinema.tasks.celery import celery_app
 
 
 class EmailService(Protocol):
@@ -33,7 +34,17 @@ class SMTPEmailService:
             smtp.send_message(message)
 
 
-def get_email_service() -> EmailService:
-    """Return the configured email service."""
+class CeleryEmailService:
+    def send(self, recipient: str, subject: str, body: str) -> None:
+        """Queue an email for asynchronous delivery."""
 
-    return SMTPEmailService(get_settings())
+        celery_app.send_task(
+            "online_cinema.tasks.email.send_email",
+            args=[recipient, subject, body],
+        )
+
+
+def get_email_service() -> EmailService:
+    """Return the asynchronous email service."""
+
+    return CeleryEmailService()

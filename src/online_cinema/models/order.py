@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, Numeric, func
+from sqlalchemy import DateTime, Enum, ForeignKey, Integer, Numeric, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from online_cinema.models.base import Base
@@ -37,6 +37,11 @@ class Order(Base):
         Numeric(10, 2),
         nullable=True,
     )
+    stripe_checkout_session_id: Mapped[str | None] = mapped_column(
+        String(255),
+        unique=True,
+        nullable=True,
+    )
 
     items: Mapped[list["OrderItem"]] = relationship(
         back_populates="order",
@@ -53,7 +58,7 @@ class OrderItem(Base):
         nullable=False,
     )
     movie_id: Mapped[int] = mapped_column(
-        ForeignKey("movies.id", ondelete="CASCADE"),
+        ForeignKey("movies.id", ondelete="RESTRICT"),
         nullable=False,
     )
     price_at_order: Mapped[Decimal] = mapped_column(

@@ -1,9 +1,11 @@
 from datetime import datetime
 from decimal import Decimal
 
+import stripe
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from online_cinema.core.config import Settings
 from online_cinema.models.cart import Cart, CartItem
 from online_cinema.models.movie import PurchasedMovie
 from online_cinema.models.order import Order, OrderItem, OrderStatus
@@ -22,8 +24,9 @@ class OrderError(Exception):
 
 
 class OrderService:
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, settings: Settings) -> None:
         self.session = session
+        self.settings = settings
 
     def create_order(
         self,
@@ -124,10 +127,25 @@ class OrderService:
                 409,
                 "Only pending orders can be canceled",
             )
+        if order.stripe_checkout_session_id is not None:
+            self._expire_checkout_session(order.stripe_checkout_session_id)
         order.status = OrderStatus.CANCELED
+        order.stripe_checkout_session_id = None
         self.session.commit()
         self.session.refresh(order)
         return self._to_response(order)
+
+    def _expire_checkout_session(self, session_id: str) -> None:
+        stripe.api_key = self.settings.stripe_secret_key
+        try:
+            stripe.checkout.Session.expire(session_id)
+        except stripe.InvalidRequestError:
+            return
+        except stripe.StripeError as error:
+            raise OrderError(
+                502,
+                "Payment provider is unavailable",
+            ) from error
 
     def list_all_orders(
         self,

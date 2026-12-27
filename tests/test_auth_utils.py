@@ -4,12 +4,17 @@ from unittest.mock import MagicMock, Mock
 import pytest
 from fastapi import Request
 
-from online_cinema.auth.email import EmailService, SMTPEmailService
+from online_cinema.auth.email import (
+    CeleryEmailService,
+    EmailService,
+    SMTPEmailService,
+)
 from online_cinema.auth.passwords import hash_password, verify_password
 from online_cinema.auth.router import auth_error_handler
 from online_cinema.auth.schemas import RegisterRequest
 from online_cinema.auth.service import AuthError, AuthService
 from online_cinema.core.config import Settings
+from online_cinema.tasks.email import send_email
 
 
 def test_password_hashing() -> None:
@@ -63,6 +68,38 @@ def test_smtp_email_service_without_credentials(
     )
 
     smtp.login.assert_not_called()
+
+
+def test_celery_email_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    send_task = Mock()
+    monkeypatch.setattr(
+        "online_cinema.auth.email.celery_app.send_task",
+        send_task,
+    )
+
+    CeleryEmailService().send(
+        "recipient@example.com",
+        "Subject",
+        "Body",
+    )
+
+    send_task.assert_called_once_with(
+        "online_cinema.tasks.email.send_email",
+        args=["recipient@example.com", "Subject", "Body"],
+    )
+
+
+def test_send_email_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    send = Mock()
+    monkeypatch.setattr(SMTPEmailService, "send", send)
+
+    send_email.run("recipient@example.com", "Subject", "Body")
+
+    send.assert_called_once_with(
+        "recipient@example.com",
+        "Subject",
+        "Body",
+    )
 
 
 def test_auth_error_handler() -> None:
