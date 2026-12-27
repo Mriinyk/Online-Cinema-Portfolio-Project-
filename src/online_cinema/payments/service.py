@@ -284,6 +284,14 @@ class PaymentService:
         order = self._get_order(user_id, order_id)
         amount = self._stripe_amount(session)
         if order.total_amount != amount:
+            stripe.api_key = self.settings.stripe_secret_key
+            try:
+                stripe.Refund.create(payment_intent=external_id)
+            except stripe.StripeError as error:
+                raise PaymentError(
+                    502,
+                    "Payment provider is unavailable",
+                ) from error
             raise PaymentError(409, "Payment amount does not match the order")
 
         if order.status == OrderStatus.CANCELED:

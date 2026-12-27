@@ -56,6 +56,11 @@ def upgrade() -> None:
                 ["external_payment_id"],
             )
     else:
+        op.drop_constraint(
+            "order_items_movie_id_fkey",
+            "order_items",
+            type_="foreignkey",
+        )
         op.create_foreign_key(
             "fk_order_items_movie_id_movies_restrict",
             "order_items",
@@ -128,4 +133,12 @@ def downgrade() -> None:
             "fk_order_items_movie_id_movies_restrict",
             "order_items",
             type_="foreignkey",
+        )
+        op.create_foreign_key(
+            "order_items_movie_id_fkey",
+            "order_items",
+            "movies",
+            ["movie_id"],
+            ["id"],
+            ondelete="CASCADE",
         )

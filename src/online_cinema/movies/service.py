@@ -216,7 +216,14 @@ class MovieService:
                 for moderator_id in moderator_ids
             )
         self.session.delete(movie)
-        self.session.commit()
+        try:
+            self.session.commit()
+        except IntegrityError as error:
+            self.session.rollback()
+            raise MovieError(
+                409,
+                "A movie referenced by an order cannot be deleted",
+            ) from error
 
     def list_genres(self) -> list[GenreCountResponse]:
         statement = (
